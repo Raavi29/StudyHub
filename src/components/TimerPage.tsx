@@ -1,150 +1,69 @@
-import { useState, useEffect, useRef } from 'react';
-import { Play, Pause, RotateCcw } from 'lucide-react';
+import { addDays, toDay, weekday } from '../lib/dates';
+import type { Phase, Timer } from '../lib/useTimer';
+import type { Planner } from '../types';
 
-export default function TimerPage() {
-  const [timeLeft, setTimeLeft] = useState(25 * 60);
-  const [isRunning, setIsRunning] = useState(false);
-  const [completedPomodoros, setCompletedPomodoros] = useState(0);
-  const intervalRef = useRef<number | null>(null);
+const CHOICES: { label: string; minutes: number; phase: Phase }[] = [
+  { label: 'Focus 25', minutes: 25, phase: 'focus' },
+  { label: 'Focus 50', minutes: 50, phase: 'focus' },
+  { label: 'Break 5', minutes: 5, phase: 'break' },
+  { label: 'Break 15', minutes: 15, phase: 'break' },
+];
 
-  useEffect(() => {
-    if (isRunning && timeLeft > 0) {
-      intervalRef.current = window.setInterval(() => {
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            setIsRunning(false);
-            setCompletedPomodoros((count) => count + 1);
-
-            if ('Notification' in window && Notification.permission === 'granted') {
-              new Notification('Pomodoro Complete!', {
-                body: 'Time for a break!',
-              });
-            }
-
-            return 25 * 60;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    } else if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
-  }, [isRunning, timeLeft]);
-
-  const requestNotificationPermission = () => {
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission();
-    }
-  };
-
-  const handleStartPause = () => {
-    if (!isRunning) {
-      requestNotificationPermission();
-    }
-    setIsRunning(!isRunning);
-  };
-
-  const handleReset = () => {
-    setIsRunning(false);
-    setTimeLeft(25 * 60);
-  };
-
-  const minutes = Math.floor(timeLeft / 60);
-  const seconds = timeLeft % 60;
-  const progress = ((25 * 60 - timeLeft) / (25 * 60)) * 100;
+export default function TimerPage({ planner, timer }: { planner: Planner; timer: Timer }) {
+  const today = toDay(new Date());
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((day) => ({
+    day,
+    minutes: planner.focus.filter((f) => toDay(new Date(f.finishedAt)) === day).reduce((sum, f) => sum + f.minutes, 0),
+  }));
+  const most = Math.max(60, ...days.map((d) => d.minutes));
 
   return (
-    <div className="p-4 lg:p-8">
-      <div className="max-w-2xl mx-auto">
-        <h2 className="text-3xl font-bold text-gray-800 mb-8">Focus Timer</h2>
-
-        <div className="bg-white rounded-lg shadow-sm p-8 lg:p-12">
-          <div className="relative w-full max-w-sm mx-auto mb-8">
-            <svg className="w-full h-full transform -rotate-90" viewBox="0 0 200 200">
-              <circle
-                cx="100"
-                cy="100"
-                r="90"
-                stroke="#e5e7eb"
-                strokeWidth="12"
-                fill="none"
-              />
-              <circle
-                cx="100"
-                cy="100"
-                r="90"
-                stroke="#3b82f6"
-                strokeWidth="12"
-                fill="none"
-                strokeDasharray={`${2 * Math.PI * 90}`}
-                strokeDashoffset={`${2 * Math.PI * 90 * (1 - progress / 100)}`}
-                strokeLinecap="round"
-                className="transition-all duration-1000"
-              />
-            </svg>
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="text-center">
-                <div className="text-6xl font-bold text-gray-800 tabular-nums">
-                  {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-                </div>
-                <div className="text-sm text-gray-500 mt-2">
-                  {isRunning ? 'Focus time' : 'Ready to focus'}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-center gap-4 mb-8">
+    <>
+      <h1>Focus timer</h1>
+      <section className={`timer ${timer.phase}`}>
+        <div className="choices" role="group" aria-label="Length">
+          {CHOICES.map((c) => (
             <button
-              onClick={handleStartPause}
-              className="flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              key={c.label}
+              aria-pressed={timer.minutes === c.minutes && timer.phase === c.phase}
+              disabled={timer.running}
+              onClick={() => timer.set(c.minutes, c.phase)}
             >
-              {isRunning ? (
-                <>
-                  <Pause size={20} />
-                  Pause
-                </>
-              ) : (
-                <>
-                  <Play size={20} />
-                  Start
-                </>
-              )}
+              {c.label}
             </button>
-            <button
-              onClick={handleReset}
-              className="flex items-center gap-2 px-6 py-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
-            >
-              <RotateCcw size={20} />
-              Reset
-            </button>
-          </div>
-
-          <div className="text-center">
-            <p className="text-gray-600">
-              Completed today: <span className="font-semibold text-gray-800">{completedPomodoros}</span> pomodoros
-            </p>
-          </div>
+          ))}
         </div>
-
-        <div className="mt-8 bg-blue-50 border border-blue-200 rounded-lg p-6">
-          <h3 className="font-semibold text-gray-800 mb-2">How to use the Pomodoro Technique</h3>
-          <ol className="text-sm text-gray-700 space-y-2 list-decimal list-inside">
-            <li>Choose a task to work on</li>
-            <li>Start the 25-minute timer</li>
-            <li>Work with full focus until the timer rings</li>
-            <li>Take a 5-minute break</li>
-            <li>After 4 pomodoros, take a longer 15-30 minute break</li>
-          </ol>
+        <p className="clock" role="timer">{timer.clock}</p>
+        <div className="track"><div style={{ width: `${timer.portion * 100}%` }} /></div>
+        <div className="buttons">
+          <button className="primary" onClick={timer.running ? timer.pause : timer.start}>
+            {timer.running ? 'Pause' : timer.portion > 0 ? 'Continue' : 'Start'}
+          </button>
+          <button onClick={timer.reset}>Reset</button>
+          <label className="inline">
+            Working on
+            <select value={timer.courseId ?? ''} onChange={(e) => timer.setCourse(e.target.value || null)}>
+              <option value="">No course</option>
+              {planner.courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
         </div>
-      </div>
-    </div>
+      </section>
+
+      <section>
+        <h2>Last seven days</h2>
+        <ol className="bars">
+          {days.map((d) => (
+            <li key={d.day}>
+              <span className="amount">{d.minutes || ''}</span>
+              <span className="column" style={{ height: `${(d.minutes / most) * 8}rem` }} />
+              <span>{d.day === today ? 'Today' : weekday(d.day)}</span>
+              <span className="sr-only">{d.minutes} minutes</span>
+            </li>
+          ))}
+        </ol>
+        <p className="hint">Minutes of finished focus sessions. Breaks and sessions you reset are not counted.</p>
+      </section>
+    </>
   );
 }

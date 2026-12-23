@@ -1,83 +1,68 @@
-import { Calendar, CheckCircle2, Circle } from 'lucide-react';
-import { Assignment, Course } from '../types';
+import { addDays, stamp, toDay, weekday } from '../lib/dates';
+import type { Assignment, Page, Planner } from '../types';
+import Slip from './Slip';
 
-interface TodayPageProps {
-  assignments: Assignment[];
-  courses: Course[];
-  onToggleComplete: (id: string) => void;
+interface Props {
+  planner: Planner;
+  onToggle: (a: Assignment) => void;
+  onPage: (page: Page) => void;
 }
 
-export default function TodayPage({ assignments, courses, onToggleComplete }: TodayPageProps) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+export default function TodayPage({ planner, onToggle, onPage }: Props) {
+  const today = toDay(new Date());
+  const open = planner.assignments.filter((a) => !a.completed);
+  const now = open.filter((a) => a.dueDate <= today).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const course = (id: string) => planner.courses.find((c) => c.id === id);
+  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i + 1));
+  const focusToday = planner.focus.filter((f) => toDay(new Date(f.finishedAt)) === today);
+  const minutes = focusToday.reduce((sum, f) => sum + f.minutes, 0);
 
-  const urgentTasks = assignments
-    .filter((task) => !task.completed)
-    .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
-    .slice(0, 5);
-
-  const getCourseName = (courseId: string) => {
-    return courses.find((c) => c.id === courseId)?.name || 'Unknown';
-  };
-
-  const getDaysUntilDue = (dueDate: string) => {
-    const due = new Date(dueDate);
-    due.setHours(0, 0, 0, 0);
-    const diffTime = due.getTime() - today.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0) return { text: 'Overdue', color: 'text-red-600' };
-    if (diffDays === 0) return { text: 'Due today', color: 'text-orange-600' };
-    if (diffDays === 1) return { text: 'Due tomorrow', color: 'text-yellow-600' };
-    return { text: `Due in ${diffDays} days`, color: 'text-blue-600' };
-  };
+  if (planner.courses.length === 0) {
+    return (
+      <section className="empty">
+        <h1>Start with your courses</h1>
+        <p>Add the courses you take this semester. Then every assignment and focus session can belong to one.</p>
+        <button className="primary" onClick={() => onPage('courses')}>Add a course</button>
+      </section>
+    );
+  }
 
   return (
-    <div className="p-4 lg:p-8">
-      <div className="max-w-4xl mx-auto">
-        <h2 className="text-3xl font-bold text-gray-800 mb-2">Today</h2>
-        <p className="text-gray-600 mb-8">
-          {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+    <>
+      <h1>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
+
+      <section>
+        <h2>Due now</h2>
+        {now.length === 0
+          ? <p className="hint">Nothing is due today and nothing is late.</p>
+          : <ul className="slips">{now.map((a) => <Slip key={a.id} assignment={a} course={course(a.courseId)} today={today} onToggle={onToggle} />)}</ul>}
+      </section>
+
+      <section>
+        <h2>The next seven days</h2>
+        <ol className="week">
+          {week.map((day) => {
+            const due = open.filter((a) => a.dueDate === day);
+            return (
+              <li key={day} className={due.length ? '' : 'free'}>
+                <h3>{weekday(day)} <span>{stamp(day)}</span></h3>
+                {due.map((a) => (
+                  <p key={a.id} className={`tag ${course(a.courseId)?.color ?? ''}`}>{a.name}<small>{course(a.courseId)?.name}</small></p>
+                ))}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <section className="focus-line">
+        <p>
+          {minutes === 0
+            ? 'No focus sessions yet today.'
+            : `${minutes} minutes of focus today, in ${focusToday.length} ${focusToday.length === 1 ? 'session' : 'sessions'}.`}
         </p>
-
-        {urgentTasks.length === 0 ? (
-          <div className="bg-white rounded-lg shadow-sm p-8 text-center">
-            <CheckCircle2 size={48} className="mx-auto text-green-500 mb-4" />
-            <p className="text-gray-600">All caught up! No urgent tasks.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {urgentTasks.map((task) => {
-              const dueInfo = getDaysUntilDue(task.dueDate);
-
-              return (
-                <div
-                  key={task.id}
-                  className="bg-white rounded-lg shadow-sm p-4 flex items-start gap-4 hover:shadow-md transition-shadow"
-                >
-                  <button
-                    onClick={() => onToggleComplete(task.id)}
-                    className="mt-1 flex-shrink-0"
-                  >
-                    <Circle size={20} className="text-gray-400 hover:text-blue-600 transition-colors" />
-                  </button>
-
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-gray-800 mb-1">{task.name}</h3>
-                    <div className="flex flex-wrap gap-3 text-sm">
-                      <span className="text-gray-600">{getCourseName(task.courseId)}</span>
-                      <span className={`flex items-center gap-1 ${dueInfo.color}`}>
-                        <Calendar size={14} />
-                        {dueInfo.text}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
+        <button onClick={() => onPage('timer')}>Open the focus timer</button>
+      </section>
+    </>
   );
 }

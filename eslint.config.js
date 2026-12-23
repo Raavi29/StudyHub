@@ -24,5 +24,12 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    extends: [js.configs.recommended],
+    files: ['server/**/*.js', 'tests/**/*.js'],
+    languageOptions: { ecmaVersion: 2024, globals: globals.node },
+    // Express knows an error handler by its four arguments, used or not.
+    rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
   }
 );

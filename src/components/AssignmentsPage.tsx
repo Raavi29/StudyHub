@@ -1,214 +1,100 @@
 import { useState } from 'react';
-import { Plus, CheckCircle2, Circle, Edit2, Trash2, Calendar } from 'lucide-react';
-import { Assignment, Course } from '../types';
+import { Pencil, Trash2 } from 'lucide-react';
+import { addDays, toDay } from '../lib/dates';
+import type { Assignment, New, Page, Planner } from '../types';
+import Slip from './Slip';
 
-interface AssignmentsPageProps {
-  assignments: Assignment[];
-  courses: Course[];
-  onAddAssignment: (assignment: Omit<Assignment, 'id'>) => void;
-  onUpdateAssignment: (id: string, assignment: Omit<Assignment, 'id'>) => void;
-  onDeleteAssignment: (id: string) => void;
-  onToggleComplete: (id: string) => void;
+interface Props {
+  planner: Planner;
+  onSave: (a: New<Assignment> & { id?: string }) => Promise<boolean>;
+  onDelete: (id: string) => Promise<boolean>;
+  onToggle: (a: Assignment) => void;
+  onPage: (page: Page) => void;
 }
 
-export default function AssignmentsPage({
-  assignments,
-  courses,
-  onAddAssignment,
-  onUpdateAssignment,
-  onDeleteAssignment,
-  onToggleComplete,
-}: AssignmentsPageProps) {
-  const [isAdding, setIsAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [formData, setFormData] = useState({
-    name: '',
-    courseId: '',
-    dueDate: '',
-    completed: false,
-  });
+type Draft = New<Assignment> & { id?: string };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim() || !formData.courseId || !formData.dueDate) return;
+export default function AssignmentsPage({ planner, onSave, onDelete, onToggle, onPage }: Props) {
+  const { courses, assignments } = planner;
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [only, setOnly] = useState('');
+  const today = toDay(new Date());
 
-    if (editingId) {
-      onUpdateAssignment(editingId, formData);
-      setEditingId(null);
-    } else {
-      onAddAssignment(formData);
-    }
+  const shown = assignments
+    .filter((a) => !only || a.courseId === only)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name));
+  const open = shown.filter((a) => !a.completed);
+  const inAWeek = addDays(today, 7);
+  const groups = [
+    { title: 'Late', items: open.filter((a) => a.dueDate < today) },
+    { title: 'This week', items: open.filter((a) => a.dueDate >= today && a.dueDate <= inAWeek) },
+    { title: 'Later', items: open.filter((a) => a.dueDate > inAWeek) },
+    { title: 'Done', items: shown.filter((a) => a.completed).reverse() },
+  ].filter((g) => g.items.length > 0);
 
-    setFormData({ name: '', courseId: '', dueDate: '', completed: false });
-    setIsAdding(false);
-  };
+  const set = (patch: Partial<Draft>) => setDraft((d) => d && { ...d, ...patch });
 
-  const handleEdit = (assignment: Assignment) => {
-    setFormData({
-      name: assignment.name,
-      courseId: assignment.courseId,
-      dueDate: assignment.dueDate,
-      completed: assignment.completed,
-    });
-    setEditingId(assignment.id);
-    setIsAdding(true);
-  };
-
-  const handleCancel = () => {
-    setFormData({ name: '', courseId: '', dueDate: '', completed: false });
-    setEditingId(null);
-    setIsAdding(false);
-  };
-
-  const getCourseName = (courseId: string) => {
-    return courses.find((c) => c.id === courseId)?.name || 'Unknown';
-  };
-
-  const sortedAssignments = [...assignments].sort((a, b) => {
-    if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
-  });
+  if (courses.length === 0) {
+    return (
+      <section className="empty">
+        <h1>Assignments</h1>
+        <p>Assignments belong to a course, so add a course first.</p>
+        <button className="primary" onClick={() => onPage('courses')}>Add a course</button>
+      </section>
+    );
+  }
 
   return (
-    <div className="p-4 lg:p-8">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex items-center justify-between mb-8">
-          <h2 className="text-3xl font-bold text-gray-800">Assignments</h2>
-          <button
-            onClick={() => setIsAdding(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-          >
-            <Plus size={20} />
-            <span className="hidden sm:inline">Add Assignment</span>
+    <>
+      <div className="heading">
+        <h1>Assignments</h1>
+        <label className="inline">
+          Show
+          <select value={only} onChange={(e) => setOnly(e.target.value)}>
+            <option value="">All courses</option>
+            {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        {!draft && (
+          <button className="primary" onClick={() => setDraft({ name: '', courseId: only || courses[0].id, dueDate: today, completed: false })}>
+            Add assignment
           </button>
-        </div>
-
-        {isAdding && (
-          <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-sm p-6 mb-6">
-            <h3 className="text-lg font-semibold mb-4">
-              {editingId ? 'Edit Assignment' : 'New Assignment'}
-            </h3>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Task Name *</label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  placeholder="e.g., Chapter 5 homework"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Course *</label>
-                <select
-                  value={formData.courseId}
-                  onChange={(e) => setFormData({ ...formData, courseId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  required
-                >
-                  <option value="">Select a course</option>
-                  {courses.map((course) => (
-                    <option key={course.id} value={course.id}>
-                      {course.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Due Date *</label>
-                <input
-                  type="date"
-                  value={formData.dueDate}
-                  onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  required
-                />
-              </div>
-            </div>
-            <div className="flex gap-3 mt-6">
-              <button
-                type="submit"
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                {editingId ? 'Update' : 'Add'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        )}
-
-        {courses.length === 0 ? (
-          <div className="bg-white rounded-lg shadow-sm p-8 text-center">
-            <p className="text-gray-600">Add some courses first to create assignments.</p>
-          </div>
-        ) : assignments.length === 0 ? (
-          <div className="bg-white rounded-lg shadow-sm p-8 text-center">
-            <p className="text-gray-600">No assignments yet. Add your first assignment!</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {sortedAssignments.map((assignment) => (
-              <div
-                key={assignment.id}
-                className={`bg-white rounded-lg shadow-sm p-4 flex items-start gap-4 hover:shadow-md transition-shadow ${
-                  assignment.completed ? 'opacity-60' : ''
-                }`}
-              >
-                <button
-                  onClick={() => onToggleComplete(assignment.id)}
-                  className="mt-1 flex-shrink-0"
-                >
-                  {assignment.completed ? (
-                    <CheckCircle2 size={20} className="text-green-600" />
-                  ) : (
-                    <Circle size={20} className="text-gray-400 hover:text-blue-600 transition-colors" />
-                  )}
-                </button>
-
-                <div className="flex-1 min-w-0">
-                  <h3
-                    className={`font-semibold text-gray-800 mb-1 ${
-                      assignment.completed ? 'line-through' : ''
-                    }`}
-                  >
-                    {assignment.name}
-                  </h3>
-                  <div className="flex flex-wrap gap-3 text-sm">
-                    <span className="text-gray-600">{getCourseName(assignment.courseId)}</span>
-                    <span className="flex items-center gap-1 text-gray-600">
-                      <Calendar size={14} />
-                      {new Date(assignment.dueDate).toLocaleDateString()}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex gap-2 flex-shrink-0">
-                  <button
-                    onClick={() => handleEdit(assignment)}
-                    className="p-1 text-gray-600 hover:text-blue-600 transition-colors"
-                  >
-                    <Edit2 size={18} />
-                  </button>
-                  <button
-                    onClick={() => onDeleteAssignment(assignment.id)}
-                    className="p-1 text-gray-600 hover:text-red-600 transition-colors"
-                  >
-                    <Trash2 size={18} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
         )}
       </div>
-    </div>
+
+      {draft && (
+        <form className="slip" onSubmit={async (e) => { e.preventDefault(); if (await onSave(draft)) setDraft(null); }}>
+          <h2>{draft.id ? 'Edit assignment' : 'New assignment'}</h2>
+          <label>What is it?<input value={draft.name} onChange={(e) => set({ name: e.target.value })} required maxLength={200} autoFocus /></label>
+          <label>
+            Course
+            <select value={draft.courseId} onChange={(e) => set({ courseId: e.target.value })}>
+              {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label>Due date<input type="date" value={draft.dueDate} onChange={(e) => set({ dueDate: e.target.value })} required /></label>
+          <div className="buttons">
+            <button className="primary">Save assignment</button>
+            <button type="button" className="plain" onClick={() => setDraft(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {groups.length === 0 && !draft && <p className="hint">Nothing here yet. Add an assignment with its due date.</p>}
+
+      {groups.map((g) => (
+        <section key={g.title}>
+          <h2>{g.title}</h2>
+          <ul className="slips">
+            {g.items.map((a) => (
+              <Slip key={a.id} assignment={a} course={courses.find((c) => c.id === a.courseId)} today={today} onToggle={onToggle}>
+                <button className="icon" aria-label={`Edit ${a.name}`} onClick={() => setDraft(a)}><Pencil size={18} aria-hidden /></button>
+                <button className="icon" aria-label={`Delete ${a.name}`} onClick={() => void onDelete(a.id)}><Trash2 size={18} aria-hidden /></button>
+              </Slip>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
   );
 }
